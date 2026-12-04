@@ -22,6 +22,7 @@ using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver.Core.Misc;
 using MongoDB.Driver.Linq.Linq3Implementation.Misc;
+using MongoDB.Driver.Telemetry;
 using MongoDB.Driver.Linq.Linq3Implementation.Translators.ExpressionToExecutableQueryTranslators;
 
 namespace MongoDB.Driver.Linq.Linq3Implementation
@@ -142,6 +143,9 @@ namespace MongoDB.Driver.Linq.Linq3Implementation
 
         public TResult Execute<TResult>(ExecutableQuery<TDocument, TResult> executableQuery, CancellationToken cancellationToken)
         {
+            // The poc counts one executed linq query. This is the execute entry,
+            // not the translation internals.
+            ApiUsageCounters.Increment(ApiUsageCounters.CounterKey.QueryLinq);
             _executedQuery = executableQuery;
             return executableQuery.Execute(_session, cancellationToken);
         }
@@ -155,6 +159,9 @@ namespace MongoDB.Driver.Linq.Linq3Implementation
 
         public Task<TResult> ExecuteAsync<TResult>(ExecutableQuery<TDocument, TResult> executableQuery, CancellationToken cancellationToken)
         {
+            // The poc counts one executed linq query. This is the execute entry,
+            // not the translation internals.
+            ApiUsageCounters.Increment(ApiUsageCounters.CounterKey.QueryLinq);
             _executedQuery = executableQuery;
             return executableQuery.ExecuteAsync(_session, cancellationToken);
         }

@@ -30,6 +30,7 @@ using MongoDB.Driver.Core.Misc;
 using MongoDB.Driver.Core.Operations;
 using MongoDB.Driver.Core.WireProtocol.Messages.Encoders;
 using MongoDB.Driver.Encryption;
+using MongoDB.Driver.Telemetry;
 
 namespace MongoDB.Driver
 {
@@ -173,6 +174,8 @@ namespace MongoDB.Driver
         {
             Ensure.IsNotNull(session, nameof(session));
             ThrowIfDisposed();
+            // The poc counts one client-level bulk write.
+            ApiUsageCounters.Increment(ApiUsageCounters.CounterKey.BulkWriteClient);
             var operation = CreateClientBulkWriteOperation(models, options);
             return ExecuteWriteOperationAsync<ClientBulkWriteResult>(session, operation, options?.Timeout, cancellationToken);
         }

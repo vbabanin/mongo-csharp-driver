@@ -21,6 +21,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MongoDB.Driver.Core.Misc;
 using MongoDB.Driver.Linq;
+using MongoDB.Driver.Telemetry;
 
 namespace MongoDB.Driver
 {
@@ -40,6 +41,8 @@ namespace MongoDB.Driver
         /// </returns>
         public static IAggregateFluent<TDocument> Aggregate<TDocument>(this IMongoCollection<TDocument> collection, AggregateOptions options = null)
         {
+            // The poc counts one fluent chain start.
+            ApiUsageCounters.Increment(ApiUsageCounters.CounterKey.QueryFluent);
             var emptyPipeline = new EmptyPipelineDefinition<TDocument>(collection.DocumentSerializer);
             return new CollectionAggregateFluent<TDocument, TDocument>(null, collection, emptyPipeline, options ?? new AggregateOptions());
         }
@@ -57,6 +60,8 @@ namespace MongoDB.Driver
         public static IAggregateFluent<TDocument> Aggregate<TDocument>(this IMongoCollection<TDocument> collection, IClientSessionHandle session, AggregateOptions options = null)
         {
             Ensure.IsNotNull(session, nameof(session));
+            // The poc counts one fluent chain start.
+            ApiUsageCounters.Increment(ApiUsageCounters.CounterKey.QueryFluent);
             var emptyPipeline = new EmptyPipelineDefinition<TDocument>(collection.DocumentSerializer);
             return new CollectionAggregateFluent<TDocument, TDocument>(session, collection, emptyPipeline, options ?? new AggregateOptions());
         }

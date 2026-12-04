@@ -26,6 +26,7 @@ using MongoDB.Driver.Core.Misc;
 using MongoDB.Driver.Core.Operations;
 using MongoDB.Driver.Core.WireProtocol.Messages.Encoders;
 using MongoDB.Driver.Search;
+using MongoDB.Driver.Telemetry;
 
 namespace MongoDB.Driver
 {
@@ -202,6 +203,8 @@ namespace MongoDB.Driver
         {
             Ensure.IsNotNull(session, nameof(session));
             Ensure.IsNotNull(requests, nameof(requests));
+            // The poc counts one collection-level bulk write.
+            ApiUsageCounters.Increment(ApiUsageCounters.CounterKey.BulkWriteCollection);
             var requestsArray = requests.ToArray();
             if (requestsArray.Length == 0)
             {
@@ -230,6 +233,8 @@ namespace MongoDB.Driver
         {
             Ensure.IsNotNull(session, nameof(session));
             Ensure.IsNotNull(requests, nameof(requests));
+            // The poc counts one collection-level bulk write.
+            ApiUsageCounters.Increment(ApiUsageCounters.CounterKey.BulkWriteCollection);
             var requestsArray = requests.ToArray();
             if (requestsArray.Length == 0)
             {
@@ -367,6 +372,7 @@ namespace MongoDB.Driver
             Ensure.IsNotNull(session, nameof(session));
             Ensure.IsNotNull(filter, nameof(filter));
 
+            IncrementRawQueryCounter(filter);
             var operation = CreateFindOperation(filter, options);
             return ExecuteReadOperation(session, operation, options?.Timeout, cancellationToken);
         }
@@ -382,8 +388,20 @@ namespace MongoDB.Driver
             Ensure.IsNotNull(session, nameof(session));
             Ensure.IsNotNull(filter, nameof(filter));
 
+            IncrementRawQueryCounter(filter);
             var operation = CreateFindOperation(filter, options);
             return ExecuteReadOperationAsync(session, operation, options?.Timeout, cancellationToken);
+        }
+
+        private static void IncrementRawQueryCounter(FilterDefinition<TDocument> filter)
+        {
+            // The poc classifies the filter at the entry with type checks.
+            // A raw filter comes from a BsonDocument or from a json string.
+            // The checks do not walk the document.
+            if (filter is BsonDocumentFilterDefinition<TDocument> || filter is JsonFilterDefinition<TDocument>)
+            {
+                ApiUsageCounters.Increment(ApiUsageCounters.CounterKey.QueryRaw);
+            }
         }
 
         public override TProjection FindOneAndDelete<TProjection>(FilterDefinition<TDocument> filter, FindOneAndDeleteOptions<TDocument, TProjection> options, CancellationToken cancellationToken = default)

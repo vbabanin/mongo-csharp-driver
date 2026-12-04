@@ -14,6 +14,7 @@
  */
 
 using MongoDB.Driver.Search;
+using MongoDB.Driver.Telemetry;
 
 namespace MongoDB.Driver
 {
@@ -23,8 +24,18 @@ namespace MongoDB.Driver
     /// <typeparam name="TDocument">The type of the document.</typeparam>
     public static class Builders<TDocument>
     {
+        private static readonly FilterDefinitionBuilder<TDocument> __filter = new FilterDefinitionBuilder<TDocument>();
+
         /// <summary>Gets a <see cref="FilterDefinitionBuilder{TDocument}"/>.</summary>
-        public static FilterDefinitionBuilder<TDocument> Filter { get; } = new FilterDefinitionBuilder<TDocument>();
+        public static FilterDefinitionBuilder<TDocument> Filter
+        {
+            get
+            {
+                // The poc counts one access as one builder call.
+                ApiUsageCounters.Increment(ApiUsageCounters.CounterKey.QueryBuilders);
+                return __filter;
+            }
+        }
 
         /// <summary>Gets an <see cref="IndexKeysDefinitionBuilder{TDocument}"/>.</summary>
         public static IndexKeysDefinitionBuilder<TDocument> IndexKeys { get; } = new IndexKeysDefinitionBuilder<TDocument>();
