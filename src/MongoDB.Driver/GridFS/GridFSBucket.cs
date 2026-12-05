@@ -47,6 +47,11 @@ namespace MongoDB.Driver.GridFS
         private readonly BsonSerializationInfo _idSerializationInfo;
         private readonly ImmutableGridFSBucketOptions _options;
 
+        // The poc holds the gridfs label handle here. The registration is
+        // cold. The handle latches at the first bucket operation, never at
+        // bucket creation.
+        private static readonly Telemetry.FeatureHandle __gridfsHandle = Telemetry.DriverInformation.Register("gridfs");
+
         // constructors
         /// <summary>
         /// Initializes a new instance of the <see cref="GridFSBucket" /> class.
@@ -1062,6 +1067,9 @@ namespace MongoDB.Driver.GridFS
 
         private IReadBindingHandle GetSingleServerReadBinding(OperationContext operationContext)
         {
+            // The poc latches the gridfs label at the first bucket operation.
+            // Bucket creation does not reach this method.
+            __gridfsHandle.Used();
             var readPreference = _options.ReadPreference ?? _database.Settings.ReadPreference;
             var selector = new ReadPreferenceServerSelector(readPreference);
             var server = _cluster.SelectServer(operationContext, selector);
@@ -1071,6 +1079,9 @@ namespace MongoDB.Driver.GridFS
 
         private async Task<IReadBindingHandle> GetSingleServerReadBindingAsync(OperationContext operationContext)
         {
+            // The poc latches the gridfs label at the first bucket operation.
+            // Bucket creation does not reach this method.
+            __gridfsHandle.Used();
             var readPreference = _options.ReadPreference ?? _database.Settings.ReadPreference;
             var selector = new ReadPreferenceServerSelector(readPreference);
             var server = await _cluster.SelectServerAsync(operationContext, selector).ConfigureAwait(false);
@@ -1080,6 +1091,9 @@ namespace MongoDB.Driver.GridFS
 
         private IReadWriteBindingHandle GetSingleServerReadWriteBinding(OperationContext operationContext)
         {
+            // The poc latches the gridfs label at the first bucket operation.
+            // Bucket creation does not reach this method.
+            __gridfsHandle.Used();
             var selector = WritableServerSelector.Instance;
             var server = _cluster.SelectServer(operationContext, selector);
             var binding = new SingleServerReadWriteBinding(server);
@@ -1088,6 +1102,9 @@ namespace MongoDB.Driver.GridFS
 
         private async Task<IReadWriteBindingHandle> GetSingleServerReadWriteBindingAsync(OperationContext operationContext)
         {
+            // The poc latches the gridfs label at the first bucket operation.
+            // Bucket creation does not reach this method.
+            __gridfsHandle.Used();
             var selector = WritableServerSelector.Instance;
             var server = await _cluster.SelectServerAsync(operationContext, selector).ConfigureAwait(false);
             var binding = new SingleServerReadWriteBinding(server);

@@ -33,9 +33,15 @@ namespace MongoDB.Driver
         private readonly IClock _clock;
         private readonly ICoreSessionHandle _coreSession;
         private bool _disposed;
+        private bool _insideConvenientTransaction;
         private readonly ClientSessionOptions _options;
         private readonly IRandom _random;
         private IServerSession _serverSession;
+
+        // The poc holds the transaction-surface label handles here. The
+        // registration is cold. The handle latches at the first real use.
+        private static readonly Telemetry.FeatureHandle __convTxnHandle = Telemetry.DriverInformation.Register("convTxn");
+        private static readonly Telemetry.FeatureHandle __coreTxnHandle = Telemetry.DriverInformation.Register("coreTxn");
 
         // constructors
         /// <summary>
@@ -161,6 +167,13 @@ namespace MongoDB.Driver
         /// <inheritdoc />
         public void StartTransaction(TransactionOptions transactionOptions = null)
         {
+            // The poc latches coreTxn only without the convenient wrapper.
+            // The wrapper path suppresses this latch.
+            if (!_insideConvenientTransaction)
+            {
+                __coreTxnHandle.Used();
+            }
+
             var effectiveTransactionOptions = GetEffectiveTransactionOptions(transactionOptions);
 
             var tracingOptions = _client?.Settings?.TracingOptions;
@@ -174,15 +187,37 @@ namespace MongoDB.Driver
         {
             Ensure.IsNotNull(callback, nameof(callback));
 
-            return TransactionExecutor.ExecuteWithRetries(this, callback, transactionOptions, _clock, _random, cancellationToken);
+            // The poc latches convTxn at the convenient entry. The executor
+            // calls StartTransaction, so the wrapper suppresses coreTxn.
+            __convTxnHandle.Used();
+            _insideConvenientTransaction = true;
+            try
+            {
+                return TransactionExecutor.ExecuteWithRetries(this, callback, transactionOptions, _clock, _random, cancellationToken);
+            }
+            finally
+            {
+                _insideConvenientTransaction = false;
+            }
         }
 
         /// <inheritdoc />
-        public Task<TResult> WithTransactionAsync<TResult>(Func<IClientSessionHandle, CancellationToken, Task<TResult>> callbackAsync, TransactionOptions transactionOptions = null, CancellationToken cancellationToken = default(CancellationToken))
+        public async Task<TResult> WithTransactionAsync<TResult>(Func<IClientSessionHandle, CancellationToken, Task<TResult>> callbackAsync, TransactionOptions transactionOptions = null, CancellationToken cancellationToken = default(CancellationToken))
         {
             Ensure.IsNotNull(callbackAsync, nameof(callbackAsync));
 
-            return TransactionExecutor.ExecuteWithRetriesAsync(this, callbackAsync, transactionOptions, _clock, _random, cancellationToken);
+            // The poc latches convTxn at the convenient entry. The executor
+            // calls StartTransaction, so the wrapper suppresses coreTxn.
+            __convTxnHandle.Used();
+            _insideConvenientTransaction = true;
+            try
+            {
+                return await TransactionExecutor.ExecuteWithRetriesAsync(this, callbackAsync, transactionOptions, _clock, _random, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _insideConvenientTransaction = false;
+            }
         }
 
         private TransactionOptions GetEffectiveTransactionOptions(TransactionOptions transactionOptions)

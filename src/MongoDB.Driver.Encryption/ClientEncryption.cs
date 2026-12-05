@@ -34,6 +34,11 @@ namespace MongoDB.Driver.Encryption
         private bool _disposed;
         private readonly ExplicitEncryptionLibMongoCryptController _libMongoCryptController;
 
+        // The poc holds the csfle label handle here. The registration is
+        // cold. The handle latches at the first explicit encrypt call.
+        // Automatic encryption is configuration, not a label.
+        private static readonly Telemetry.FeatureHandle __csfleHandle = Telemetry.DriverInformation.Register("csfle");
+
         // constructors
         /// <summary>
         /// Initializes a new instance of the <see cref="ClientEncryption"/> class.
@@ -241,7 +246,7 @@ namespace MongoDB.Driver.Encryption
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The encrypted value.</returns>
         public BsonBinaryData Encrypt(BsonValue value, EncryptOptions encryptOptions, CancellationToken cancellationToken = default) =>
-            EnsureEncryptedData<BsonBinaryData>(_libMongoCryptController.EncryptField(value, encryptOptions, isExpressionMode: false, cancellationToken));
+            EnsureEncryptedData<BsonBinaryData>(LatchCsfleAndEncryptField(value, encryptOptions, isExpressionMode: false, cancellationToken));
 
         /// <summary>
         /// Encrypts the specified value.
@@ -251,7 +256,7 @@ namespace MongoDB.Driver.Encryption
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The encrypted value.</returns>
         public async Task<BsonBinaryData> EncryptAsync(BsonValue value, EncryptOptions encryptOptions, CancellationToken cancellationToken = default) =>
-            EnsureEncryptedData<BsonBinaryData>(await _libMongoCryptController.EncryptFieldAsync(value, encryptOptions, isExpressionMode: false, cancellationToken).ConfigureAwait(false));
+            EnsureEncryptedData<BsonBinaryData>(await LatchCsfleAndEncryptFieldAsync(value, encryptOptions, isExpressionMode: false, cancellationToken).ConfigureAwait(false));
 
         /// <summary>
         /// Encrypts a Match Expression or Aggregate Expression to query a range index.
@@ -271,7 +276,7 @@ namespace MongoDB.Driver.Encryption
         /// The Range algorithm is experimental only. It is not intended for public use. It is subject to breaking changes.
         /// </remarks>
         public BsonDocument EncryptExpression(BsonDocument expression, EncryptOptions encryptOptions, CancellationToken cancellationToken = default) =>
-            EnsureEncryptedData<BsonDocument>(_libMongoCryptController.EncryptField(expression, encryptOptions, isExpressionMode: true, cancellationToken));
+            EnsureEncryptedData<BsonDocument>(LatchCsfleAndEncryptField(expression, encryptOptions, isExpressionMode: true, cancellationToken));
 
         /// <summary>
         /// Encrypts a Match Expression or Aggregate Expression to query a range index.
@@ -291,7 +296,7 @@ namespace MongoDB.Driver.Encryption
         /// The Range algorithm is experimental only. It is not intended for public use. It is subject to breaking changes.
         /// </remarks>
         public async Task<BsonDocument> EncryptExpressionAsync(BsonDocument expression, EncryptOptions encryptOptions, CancellationToken cancellationToken = default) =>
-            EnsureEncryptedData<BsonDocument>(await _libMongoCryptController.EncryptFieldAsync(expression, encryptOptions, isExpressionMode: true, cancellationToken).ConfigureAwait(false));
+            EnsureEncryptedData<BsonDocument>(await LatchCsfleAndEncryptFieldAsync(expression, encryptOptions, isExpressionMode: true, cancellationToken).ConfigureAwait(false));
 
         /// <summary>
         /// Finds a single key document with the given UUID (BSON binary subtype 0x04).
@@ -386,6 +391,20 @@ namespace MongoDB.Driver.Encryption
             _libMongoCryptController.RewrapManyDataKeyAsync(filter, options, cancellationToken);
 
         // private methods
+        private BsonValue LatchCsfleAndEncryptField(BsonValue value, EncryptOptions encryptOptions, bool isExpressionMode, CancellationToken cancellationToken)
+        {
+            // The poc latches the csfle label at the explicit encrypt call.
+            __csfleHandle.Used();
+            return _libMongoCryptController.EncryptField(value, encryptOptions, isExpressionMode, cancellationToken);
+        }
+
+        private async Task<BsonValue> LatchCsfleAndEncryptFieldAsync(BsonValue value, EncryptOptions encryptOptions, bool isExpressionMode, CancellationToken cancellationToken)
+        {
+            // The poc latches the csfle label at the explicit encrypt call.
+            __csfleHandle.Used();
+            return await _libMongoCryptController.EncryptFieldAsync(value, encryptOptions, isExpressionMode, cancellationToken).ConfigureAwait(false);
+        }
+
         private TEncryptedValue EnsureEncryptedData<TEncryptedValue>(BsonValue encryptedValue) where TEncryptedValue : BsonValue
         {
             if (encryptedValue is TEncryptedValue convertedValue)

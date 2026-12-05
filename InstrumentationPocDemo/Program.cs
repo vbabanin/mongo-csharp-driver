@@ -20,6 +20,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.GridFS;
 
 namespace InstrumentationPocDemo
 {
@@ -41,6 +42,7 @@ namespace InstrumentationPocDemo
 
             Console.WriteLine($"[instrumentation-poc] connected: {uri}, interval: {SamplerIntervalMs}ms");
             Console.WriteLine("[instrumentation-poc] workload: 3 builder, 2 raw, 1 linq, 1 bulk per 500ms; fluent every 2nd round; client bulk every 8th round");
+            Console.WriteLine("[instrumentation-poc] labels: one gridfs upload, one convTxn, one coreTxn at start; latched labels resend in every line");
 
             using var stopSignal = new CancellationTokenSource();
             Console.CancelKeyPress += (_, eventArgs) =>
@@ -58,6 +60,8 @@ namespace InstrumentationPocDemo
             var client = new MongoClient(uri);
             var database = client.GetDatabase(DemoDatabaseName);
             var collection = database.GetCollection<Person>(DemoCollectionName);
+
+            RunLabelProbes(database);
 
             var round = 0;
             while (!cancellationToken.IsCancellationRequested)
@@ -105,6 +109,43 @@ namespace InstrumentationPocDemo
             }
 
             // The legacy bulk tier does not exist in this driver version.
+        }
+
+        private static void RunLabelProbes(IMongoDatabase database)
+        {
+            // One gridfs upload latches the gridfs label. Bucket creation
+            // does not latch.
+            var bucket = new GridFSBucket<object>(database);
+            bucket.UploadFromBytesAsync("poc-demo", "poc-demo.txt", new byte[] { 1, 2, 3 }).GetAwaiter().GetResult();
+
+            // One convenient transaction latches convTxn. One core
+            // transaction latches coreTxn. The probes may fail on a
+            // standalone mongod. The latch fires before any server
+            // interaction.
+            using var session = database.Client.StartSession();
+            try
+            {
+                session.WithTransactionAsync((s, token) =>
+                {
+                    s.Client.GetDatabase(DemoDatabaseName).GetCollection<Person>(DemoCollectionName).InsertOneAsync(new Person { Name = "poc-txn" }, cancellationToken: token);
+                    return Task.FromResult(1);
+                }).GetAwaiter().GetResult();
+            }
+            catch
+            {
+                // The standalone mongod rejects the transaction.
+            }
+
+            using var coreSession = database.Client.StartSession();
+            try
+            {
+                coreSession.StartTransaction();
+                coreSession.AbortTransaction();
+            }
+            catch
+            {
+                // The standalone mongod rejects the transaction.
+            }
         }
 
         private static void SetSamplerInterval()

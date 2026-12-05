@@ -40,6 +40,10 @@ namespace MongoDB.Driver
         private readonly IOperationExecutor _operationExecutor;
         private readonly MongoDatabaseSettings _settings;
 
+        // The poc holds the change stream label handle here. The registration
+        // is cold. The handle latches at the first watch call.
+        private static readonly Telemetry.FeatureHandle __changeStreamsHandle = Telemetry.DriverInformation.Register("changeStreams");
+
         // constructors
         public MongoDatabase(IMongoClient client, DatabaseNamespace databaseNamespace, MongoDatabaseSettings settings, IClusterInternal cluster, IOperationExecutor operationExecutor)
         {
@@ -479,6 +483,9 @@ namespace MongoDB.Driver
             Ensure.IsNotNull(session, nameof(session));
             Ensure.IsNotNull(pipeline, nameof(pipeline));
 
+            // The poc latches the change stream label at the watch entry.
+            __changeStreamsHandle.Used();
+
             var operation = CreateChangeStreamOperation(pipeline, options);
             return ExecuteReadOperation(session, operation, options?.Timeout, cancellationToken);
         }
@@ -500,6 +507,9 @@ namespace MongoDB.Driver
         {
             Ensure.IsNotNull(session, nameof(session));
             Ensure.IsNotNull(pipeline, nameof(pipeline));
+
+            // The poc latches the change stream label at the watch entry.
+            __changeStreamsHandle.Used();
 
             var operation = CreateChangeStreamOperation(pipeline, options);
             return ExecuteReadOperationAsync(session, operation, options?.Timeout, cancellationToken);

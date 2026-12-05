@@ -48,6 +48,11 @@ namespace MongoDB.Driver.Telemetry
                 return;
             }
 
+            if (!ApiUsageCounters.Enabled)
+            {
+                return;
+            }
+
             if (Interlocked.CompareExchange(ref __startGate, 1, 0) != 0)
             {
                 return;
@@ -82,7 +87,7 @@ namespace MongoDB.Driver.Telemetry
             Interlocked.Exchange(ref __startGate, 0);
         }
 
-        internal static string BuildLine(long[] deltas, int intervalMs)
+        internal static string BuildLine(long[] deltas, int intervalMs, HashSet<string> labels = null)
         {
             var timestamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
             var builder = new StringBuilder();
@@ -103,7 +108,23 @@ namespace MongoDB.Driver.Telemetry
                 separator = ",";
             }
 
-            builder.Append("}}");
+            builder.Append('}');
+            if (labels != null && labels.Count > 0)
+            {
+                // The feature labels are boolean. A latched label resends
+                // always. The emitter dedups by label.
+                builder.Append(",\"features\":{");
+                separator = "";
+                foreach (var label in labels)
+                {
+                    builder.Append(separator).Append('"').Append(label).Append("\":true");
+                    separator = ",";
+                }
+
+                builder.Append('}');
+            }
+
+            builder.Append('}');
             return builder.ToString();
         }
 
@@ -120,13 +141,16 @@ namespace MongoDB.Driver.Telemetry
                 try
                 {
                     var deltas = ApiUsageCounters.DrainAndReset();
-                    if (IsAllZero(deltas))
+                    var labels = new HashSet<string>();
+                    FeatureLabelStore.CollectUsedLabels(labels);
+                    if (IsAllZero(deltas) && labels.Count == 0)
                     {
-                        // An empty interval emits no line.
+                        // An empty interval emits no line. A latched label
+                        // resends always, so a latched label is not empty.
                         return;
                     }
 
-                    __output.WriteLine(BuildLine(deltas, __intervalMs));
+                    __output.WriteLine(BuildLine(deltas, __intervalMs, labels));
                 }
                 finally
                 {
